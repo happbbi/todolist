@@ -36,6 +36,7 @@ input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--ln)
 .em{margin-bottom:12px}
 .empty{color:var(--sub);font-size:13px;text-align:center;padding:16px}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.min.js"></script>
 </head>
 <body>
 <div class="w">
@@ -57,7 +58,7 @@ input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--ln)
 var S={todos:[],ddays:[],emoji:"🐻",name:"친구",theme:null,tab:"todo",font:"",photo:""};
 var ym=new Date();ym.setDate(1);
 try{var r=localStorage.getItem("wg");if(r)Object.assign(S,JSON.parse(r))}catch(e){}
-function save(){try{localStorage.setItem("wg",JSON.stringify(S))}catch(e){}}
+function save(){try{localStorage.setItem("wg",JSON.stringify(S))}catch(e){}pushRemote()}
 function esc(s){return s.replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function pad(n){return n<10?"0"+n:""+n}
 function key(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getMonth()>=0?d.getDate():1)}
@@ -92,7 +93,11 @@ function meV(){var h='<div class="row"><input id="nm" placeholder="내 이름" v
  h+='<div class="row"><button id="pb">📷 사진 올리기</button>'+(S.photo?'<button id="pr">사진 지우기</button>':'')+'<input id="pf" type="file" accept="image/*" hidden></div>';
  h+='<div style="font-size:12px;color:var(--sub);margin-top:14px">글씨체</div><div class="fl">';
  FONTS.forEach(function(f,i){h+='<button data-f="'+i+'" class="'+(S.font===f[1]?"on":"")+'" style="font-family:'+(f[1]||"inherit")+'">'+f[0]+'</button>'});
- return h+'</div>'}
+ h+='</div><div style="font-size:12px;color:var(--sub);margin-top:14px">계정 (기기끼리 동기화)</div>';
+ if(!SB)h+='<div class="empty">로그인 기능을 불러오지 못했어요 (인터넷 연결 또는 GitHub 주소에서 열었는지 확인)</div>';
+ else if(USER)h+='<div class="row"><span style="flex:1;font-size:13px;align-self:center">'+esc(USER.email||"")+' ✓ 동기화 중</span><button id="lo">로그아웃</button></div>';
+ else h+='<div class="row"><input id="em" type="email" placeholder="이메일"><button id="li">로그인 링크 받기</button></div>'+(MSG?'<div style="font-size:12px;color:var(--sub)">'+esc(MSG)+'</div>':'');
+ return h}
 function render(){var v=document.getElementById("v");
  v.innerHTML=S.tab==="todo"?todoV():S.tab==="dday"?ddayV():S.tab==="cal"?calV():meV();
  [].forEach.call(document.querySelectorAll("#tabs button"),function(b){b.classList.toggle("on",b.dataset.t===S.tab)});head()}
@@ -112,9 +117,16 @@ document.addEventListener("click",function(e){var t=e.target,d=t.dataset||{};
  else if(t.id==="pr"){S.photo="";save();render()}
  else if(d.f!==undefined){S.font=FONTS[+d.f][1];save();render()}
  else if(t.id==="cs"){var c=$("ce").value.trim();if(c){S.emoji=Array.from(c)[0];S.photo="";save();render()}}
+ else if(t.id==="li"){var em=$("em").value.trim();if(em&&SB){MSG="메일을 보냈어요. 메일의 링크를 눌러 주세요.";SB.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname}}).then(function(r){if(r.error)MSG="오류: "+r.error.message;render()});render()}}
+ else if(t.id==="lo"){SB.auth.signOut()}
  else if(t.id==="ns"){S.name=$("nm").value.trim()||"친구";save();render()}});
 document.addEventListener("change",function(e){if(e.target.id==="pf"){var f=e.target.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){var im=new Image();im.onload=function(){var c=document.createElement("canvas"),s=200,m=Math.min(im.width,im.height),x=(im.width-m)/2,y=(im.height-m)/2;c.width=c.height=s;c.getContext("2d").drawImage(im,x,y,m,m,0,0,s,s);S.photo=c.toDataURL("image/jpeg",0.85);save();render()};im.src=rd.result};rd.readAsDataURL(f);return}var i=e.target.dataset.c;if(i!==undefined){S.todos[+i].d=e.target.checked?1:0;save();render()}});
 document.addEventListener("keydown",function(e){if(e.key==="Enter"){if(e.target.id==="ti")$("ta").click();if(e.target.id==="dn"||e.target.id==="dd")$("da").click()}});
+var SB=null,USER=null,pt=null,MSG="",pulled=false;
+try{if(window.supabase)SB=supabase.createClient("https://lromwyomekkvapfkeoel.supabase.co","sb_publishable_h4cSQ_LHC-nxfuAdquLXmA_mIEn8mk3")}catch(e){}
+function pushRemote(){if(!SB||!USER||!pulled)return;clearTimeout(pt);pt=setTimeout(function(){SB.from("widget_data").upsert({user_id:USER.id,data:S,updated_at:new Date().toISOString()}).then(function(r){if(r.error){MSG="저장 실패: "+r.error.message}})},800)}
+function pull(){SB.from("widget_data").select("data").eq("user_id",USER.id).maybeSingle().then(function(r){pulled=true;if(r.data&&r.data.data){var keep=S.tab;Object.assign(S,r.data.data);S.tab=keep;try{localStorage.setItem("wg",JSON.stringify(S))}catch(e){}applyTheme();render()}else{pushRemote();render()}})}
+if(SB){SB.auth.onAuthStateChange(function(ev,s){USER=s?s.user:null;if(!USER){pulled=false;setTimeout(render,0)}else if(!pulled){setTimeout(pull,0)}else{setTimeout(render,0)}})}
 applyTheme();render();
 </script>
 </body>
